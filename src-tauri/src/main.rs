@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem="windows")]
 mod store;mod pob;mod log;mod discovery;
+#[allow(dead_code)] // Backend candidate; native file workflow follows after regression validation.
+mod history;
 use store::{R,err,Character,Record};use std::io::Read;use std::{path::PathBuf,sync::{Mutex,Arc,mpsc::{self,Sender}},thread::{self,JoinHandle},time::Duration};use serde::Serialize;use tauri::{Manager,State};use tauri_plugin_dialog::DialogExt;
 #[derive(Clone,Serialize)]struct Monitor{state:String,profile:Option<String>,resets:u64,inserted:u64,error:Option<String>}
 struct Worker{stop:Sender<()>,join:Option<JoinHandle<()>>,status:Arc<Mutex<Monitor>>}
