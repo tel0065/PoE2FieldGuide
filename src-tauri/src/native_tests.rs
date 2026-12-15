@@ -64,7 +64,7 @@ fn v1_migration_preserves_profiles_revisions_and_observations(){
   assert_eq!(store::get(&c,&other).unwrap().state,first);
   assert_eq!(store::pending(&c,&id).unwrap(),vec![event.clone()]);
   let meta:(String,String,String)=c.query_row("SELECT source,evidence,observed_at FROM revisions WHERE profile_id=?1 AND revision=1",[&id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
-  assert_eq!(meta,("manual".into(),"create".into(),t1.into()));
+  assert_eq!(meta,("manual".to_owned(),"create".to_owned(),t1.to_owned()));
   assert_eq!(c.query_row("SELECT count(*) FROM planner_snapshots",[],|r|r.get::<_,i64>(0)).unwrap(),1);
   let restored=store::rollback(&mut c,&id,2,1).unwrap();assert_eq!(restored.state,first);assert_eq!(restored.revision,3);
  }
@@ -92,4 +92,19 @@ fn invalid_v1_migration_rolls_back_schema_and_data(){
   assert_eq!(c.query_row("SELECT count(*) FROM sqlite_master WHERE name='planner_snapshots'",[],|r|r.get::<_,i64>(0)).unwrap(),0);
  }
  std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn distinct_planner_payloads_with_same_source_digest_are_not_conflated(){
+ let mut c=store::open(std::path::Path::new(":memory:")).unwrap();
+ let p=pob::parse("<PathOfBuilding2><Build level=\"22\" className=\"Duelist\"/></PathOfBuilding2>").unwrap();
+ let mut a=blank("First");a.planner=Some(p.clone());
+ let mut b=blank("Second");let mut q=p;q.level=Some(23);b.planner=Some(q);
+ let a=store::create(&mut c,a,"backup").unwrap();
+ let b=store::create(&mut c,b,"backup").unwrap();
+ assert_ne!(a.state.planner,b.state.planner);
+ assert_eq!(c.query_row("SELECT count(*) FROM planner_snapshots",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+ let key:String=c.query_row("SELECT planner_key FROM profiles WHERE id=?1",[&a.id],|r|r.get(0)).unwrap();
+ c.execute("UPDATE planner_snapshots SET payload='{}' WHERE key=?1",[key]).unwrap();
+ assert!(store::get(&c,&a.id).is_err());assert_eq!(store::get(&c,&b.id).unwrap().state,b.state);
 }
