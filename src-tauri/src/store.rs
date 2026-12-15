@@ -54,7 +54,7 @@ fn split_state(c:&Connection,s:&Character)->R<(String,Option<String>)>{
  if existing!=payload{return Err("Planner content key conflict".into())}
  Ok((encode(&core)?,Some(key)))
 }
-fn join_state(c:&Connection,raw:&str,key:Option<String>)->R<Character>{
+pub(crate) fn join_state(c:&Connection,raw:&str,key:Option<String>)->R<Character>{
  let mut s:Character=serde_json::from_str(raw).map_err(err)?;
  if s.planner.is_some(){return Err("Unexpected inline planner in version 2 state".into())}
  if let Some(key)=key{
