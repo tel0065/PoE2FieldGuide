@@ -6,6 +6,7 @@ on:
     branches: [main, 'dev/**', 'ci/**']
     paths:
       - '.github/workflows/native-ci.yml'
+      - '.gitattributes'
       - 'package.json'
       - 'package-lock.json'
       - 'index.html'
@@ -18,6 +19,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/native-ci.yml'
+      - '.gitattributes'
       - 'package.json'
       - 'package-lock.json'
       - 'index.html'
@@ -138,6 +140,30 @@ jobs:
         run: |
           set -o pipefail
           npm run tauri build -- --debug --no-bundle 2>&1 | tee ci-logs/tauri-build.txt
+      - name: Package macOS development application
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          npm run tauri bundle -- --debug --bundles app --config '{"bundle":{"active":true,"targets":["app"]}}' 2>&1 | tee ci-logs/macos-bundle.txt
+          app="src-tauri/target/debug/bundle/macos/PoE2 Field Manual Stage 4 Dev.app"
+          test -d "$app"
+          executable="$app/Contents/MacOS/field-manual-stage4-dev"
+          test -x "$executable"
+          /usr/bin/file "$executable" | tee ci-logs/macos-executable.txt
+          /usr/bin/lipo -verify_arch arm64 "$executable"
+          /usr/bin/codesign --force --sign - --timestamp=none "$app"
+          /usr/bin/codesign --verify --strict --verbose=2 "$app" 2>&1 | tee ci-logs/macos-codesign.txt
+          mkdir -p ci-packages
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" ci-packages/PoE2-Field-Manual-Stage4-Dev-arm64.zip
+          shasum -a 256 ci-packages/PoE2-Field-Manual-Stage4-Dev-arm64.zip | tee ci-packages/SHA256SUMS.txt
+      - name: Retain macOS development application bundle
+        if: runner.os == 'macOS' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-app-macos-arm64
+          path: ci-packages/
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain diagnostics and dependency resolutions
         if: always()
         uses: actions/upload-artifact@v4
