@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {blank} from '../src/contract.ts';
+import {previewText,changedFields,summaryText} from '../src/history-review.ts';
+const current={...blank('Example'),level:20,notes:'new'};
+const prior={...current,level:10,notes:'old'};
+const p={id:'a',revision:3,state:current,updated_at:'2026-12-15'};
+const v={profile_id:'a',current_revision:3,target:2,current,prior,source:'manual',observed_at:'2026-12-14'};
+test('revision preview compares saved fields and is nonmutating',()=>{const old=JSON.stringify(v);assert.deepEqual(changedFields(v),['level','notes']);const text=previewText(v,p,2);assert.match(text,/Current: 20/);assert.match(text,/Historical: 10/);assert.match(text,/Historical: old/);assert.match(text,/observations are not rewound/);assert.equal(JSON.stringify(v),old)});
+test('preview refuses stale or other profile and target',()=>{assert.throws(()=>previewText({...v,current_revision:1},p,2));assert.throws(()=>previewText({...v,profile_id:'b'},p,2));assert.throws(()=>previewText(v,p,1))});
+test('same source digest but changed planner payload is detected',()=>{const planner={digest:'same',level:10,nodes:[1],groups:[],items:[]};const x={...v,current:{...current,planner},prior:{...current,planner:{...planner,nodes:[2]}}};assert.deepEqual(changedFields(x),['planner']);assert.match(previewText(x,p,2),/Changed planner properties: nodes/)});
+test('full-history import summary discloses scope and no automatic monitoring',()=>{const text=summaryText({name:'Example',league:null,level:20,origin_profile:'abcdef123456',current_revision:5,revisions:5,planners:2,pending:1,applied:2,dismissed:3,checksum:'abc'});assert.match(text,/5 \(current 5\)/);assert.match(text,/1 pending, 2 applied, 3 dismissed/);assert.match(text,/no existing profile is overwritten or monitoring started/)});
