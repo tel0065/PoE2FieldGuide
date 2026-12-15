@@ -108,3 +108,22 @@ fn distinct_planner_payloads_with_same_source_digest_are_not_conflated(){
  c.execute("UPDATE planner_snapshots SET payload='{}' WHERE key=?1",[key]).unwrap();
  assert!(store::get(&c,&a.id).is_err());assert_eq!(store::get(&c,&b.id).unwrap().state,b.state);
 }
+
+#[test]
+fn v1_valid_but_inconsistent_current_state_rolls_back(){
+ let dir=temp("inconsistent-migration");std::fs::create_dir(&dir).unwrap();let path=dir.join("profiles.sqlite3");
+ let id="a".repeat(32);let old=blank("Legacy");let mut current=old.clone();current.level=Some(10);
+ let raw=serde_json::to_string(&current).unwrap();
+ {
+  let c=rusqlite::Connection::open(&path).unwrap();c.execute_batch(include_str!("schema.sql")).unwrap();
+  c.execute("INSERT INTO profiles VALUES(?1,1,?2,'time')",rusqlite::params![id,raw]).unwrap();
+  c.execute("INSERT INTO revisions VALUES(?1,1,?2,'manual','create','time')",rusqlite::params![id,serde_json::to_string(&old).unwrap()]).unwrap();
+ }
+ assert!(store::open(&path).is_err());
+ {
+  let c=rusqlite::Connection::open(&path).unwrap();
+  assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+  assert_eq!(c.query_row("SELECT state FROM profiles WHERE id=?1",[&id],|r|r.get::<_,String>(0)).unwrap(),raw);
+ }
+ std::fs::remove_dir_all(dir).unwrap();
+}
