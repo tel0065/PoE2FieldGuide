@@ -1,0 +1,163 @@
+name: Native development CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'dev/**', 'ci/**']
+    paths:
+      - '.github/workflows/native-ci.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'index.html'
+      - 'tsconfig.json'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'tests/**'
+      - 'fixtures/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-ci.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'index.html'
+      - 'tsconfig.json'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'tests/**'
+      - 'fixtures/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bootstrap:
+    name: Apple Silicon toolchain and source gate
+    runs-on: macos-15
+    timeout-minutes: 10
+    outputs:
+      source_ready: ${{ steps.source.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install and verify Rust on ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc -vV
+          cargo --version
+          rustc -vV | grep 'host: aarch64-apple-darwin'
+          smoke="$(mktemp -d)"
+          printf '%s\n' 'fn main() { assert_eq!(2 + 2, 4); println!("ARM64 Rust smoke passed"); }' > "$smoke/main.rs"
+          rustc "$smoke/main.rs" -o "$smoke/smoke"
+          "$smoke/smoke"
+      - name: Check exact project source is present
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f package.json && ! -d src-tauri && ! -d src ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "## Toolchain smoke only; application source not imported" >> "$GITHUB_STEP_SUMMARY"
+            echo "No application tests have run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for file in package.json tsconfig.json index.html src/main.ts src-tauri/Cargo.toml src-tauri/tauri.conf.json tests/contracts.test.mjs tests/sqlite.test.mjs tests/reference_fixture_check.py fixtures/Blackguard_PT8_Reference.xml fixtures/Blackguard_PT8_Reference_Import.txt fixtures/Blackguard_1_4_9_Stage_3H_Preview.zip; do
+            test -f "$file" || { echo "::error::Missing required file $file"; exit 1; }
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  native:
+    name: Native tests / ${{ matrix.os }}
+    needs: bootstrap
+    if: needs.bootstrap.outputs.source_ready == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux native prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
+      - name: Toolchain versions
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          { node --version; npm --version; rustc -vV; cargo --version; python --version; } | tee ci-logs/toolchain.txt
+          if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
+      - name: Install JavaScript dependencies
+        run: |
+          set -o pipefail
+          if [[ -f package-lock.json ]]; then npm ci; else npm install --no-audit --no-fund; fi 2>&1 | tee ci-logs/npm-install.txt
+      - name: Node and SQLite tests
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee ci-logs/node-tests.txt
+      - name: Reference fixture checks
+        run: |
+          set -o pipefail
+          python tests/reference_fixture_check.py 2>&1 | tee ci-logs/reference-fixtures.txt
+      - name: Frontend compile
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee ci-logs/frontend-build.txt
+      - name: Rust native tests
+        run: |
+          set -o pipefail
+          lock=()
+          if [[ -f src-tauri/Cargo.lock ]]; then lock=(--locked); fi
+          cargo test --manifest-path src-tauri/Cargo.toml "${lock[@]}" 2>&1 | tee ci-logs/rust-tests.txt
+      - name: Compile development executable
+        run: |
+          set -o pipefail
+          npm run tauri build -- --debug --no-bundle 2>&1 | tee ci-logs/tauri-build.txt
+      - name: Retain diagnostics and dependency resolutions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ matrix.os }}
+          path: |
+            ci-logs/
+            package-lock.json
+            src-tauri/Cargo.lock
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain unsigned development executable
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-executable-${{ matrix.os }}
+          path: |
+            src-tauri/target/debug/field-manual-stage4-dev
+            src-tauri/target/debug/field-manual-stage4-dev.exe
+            src-tauri/target/*/debug/field-manual-stage4-dev
+            src-tauri/target/*/debug/field-manual-stage4-dev.exe
+          if-no-files-found: error
+          retention-days: 14
