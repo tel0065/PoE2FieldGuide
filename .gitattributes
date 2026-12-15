@@ -1,0 +1,4 @@
+# Preserve exact bytes for hash-pinned regression fixtures.
+fixtures/Blackguard_PT8_Reference.xml -text
+fixtures/Blackguard_PT8_Reference_Import.txt -text
+fixtures/Blackguard_1_4_9_Stage_3H_Preview.zip -text
