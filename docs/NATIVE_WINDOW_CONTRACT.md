@@ -1,0 +1,17 @@
+# Quick Play native-window contract (Stage 2E-R1)
+
+Status: design approved to prototype by user; implementation/acceptance on native Tauri remains open. Browser adapter is an actual two-window design proof, not native runtime code. No mandatory manual resize.
+
+## Native requirements
+
+- Use the existing single Tauri application instance and managed Rust state. One uniquely labeled companion window (`quick-play`); create or focus existing. Serialize concurrent open requests. Do not launch a second process or duplicate SQLite/log monitor.
+- Main stays open and unchanged by default. Optional minimize/hide main on open; never lose its route or geometry. Restore/focus it on Open full workspace or detail navigation. Close companion independently; define main-close versus explicit Quit semantics before releasing (recommended: restore main if companion-only session closes; closing main with companion open asks or respects agreed close preference; explicit Quit closes both and shuts services down once).
+- First launch request 480 × 800 logical pixels; clamp to actual monitor work area accounting for decorations, DPI and taskbars. Proposed initial placement near right edge of current monitor with 24 logical px margin, user-resizable. Persist geometry and layout, restore within a connected display; clamp or relocate stale/offscreen positions. Browser demo only keeps best-effort geometry within its current opener session.
+- Optional always-on-top, exposed with a title/header pin; default off. Actual window pin, minimize/hide, monitor enumeration, OS lifecycle, global shortcut and durable geometry require Tauri; never represent fake browser controls as working.
+- Shared selected-character ID, source-aware record, workspace progress, observations, confirmations, notification history and preferences. One authoritative mutation path in Rust with revisions/events; both webviews subscribe and reconcile snapshots. No use of localStorage as authoritative shared database. Preserve main navigation separately from companion layout/tab. Current browser proof follows selected character across views.
+- One event notification record and one audio delivery. When companion is open, optional toast appears there only in prototype; both status bars reflect the same unread count and pulse. Native delivery should target the most relevant visible window (verify focus/visibility and fallback); do not play duplicate audio. Read/dismiss/resolve remain separate, and warnings remain until actually resolved.
+- No injection, memory reading, input automation or game modification. Read-only local log adapter remains optional. Always-on-top may not overlay exclusive fullscreen; windowed/borderless behavior must be tested.
+
+## Native acceptance gate
+
+Test on supported Windows and macOS environments: one-click creation, correct initial logical size/work-area clamp, repeated open/focus, independent main route/dimensions, close/reopen and restoration, resizing/dragging, disconnected secondary display and mixed DPI, pin toggle, minimize/hide and restoration, explicit quit, character switches, bidirectional action and reward confirmation, stale revisions, notification/audio/optional-toast deduplication, persistent warning after dismissal, offline/no-log operation and graceful error recovery. Benchmark cold start, steady memory and CPU with one and two webviews. Native compiler/runtime availability remains a separate acceptance gate from HTML review.

@@ -1,0 +1,25 @@
+{
+  "scope": "independent fixture checks only",
+  "passed": 18,
+  "total": 18,
+  "checks": {
+    "xml_share_equivalence": true,
+    "root": true,
+    "fixture_sha": true,
+    "level": true,
+    "tree_count": true,
+    "skill_count": true,
+    "item_set_count": true,
+    "selected_tree": true,
+    "selected_skills": true,
+    "selected_items": true,
+    "node_count": true,
+    "scopes": true,
+    "scope_subset": true,
+    "groups": true,
+    "gems": true,
+    "slots": true,
+    "items": true,
+    "preview_pin": true
+  }
+}

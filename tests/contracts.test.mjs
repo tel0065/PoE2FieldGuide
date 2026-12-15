@@ -1,0 +1,12 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {blank,comparison,eventEligibility,validLevel} from '../src/contract.ts';
+const state=blank('Exile_Test');const profile={id:'a',revision:2,state,updated_at:'2026-12-14'};const planner={digest:'b'.repeat(64),level:22,class_name:'Duelist',ascendancy:null,tree_version:'1_0',spec_index:1,skill_set:'1',item_set:'1',tree_count:1,skill_set_count:1,item_set_count:1,nodes:[],weapon_nodes:{},groups:[],items:[],slots:[]};const review={profile_id:'a',revision:2,planner};
+test('new profile never seeds reference or level',()=>{assert.equal(state.level,null);assert.equal(state.planner,null);assert.deepEqual(state.inventory,{});assert.deepEqual(state.rewards,{})});
+test('comparison no mutation',()=>{const before=JSON.stringify(profile);assert.deepEqual(comparison(profile,review).map(d=>d.changed),[true,true,true]);assert.equal(JSON.stringify(profile),before)});
+test('review stale and cross profile',()=>{assert.throws(()=>comparison(profile,{...review,revision:1}));assert.throws(()=>comparison(profile,{...review,profile_id:'b'}))});
+test('unknown imported fields not eligible',()=>{const d=comparison(profile,{...review,planner:{...planner,level:null,class_name:null}});assert.equal(d[0].eligible,false);assert.equal(d[1].eligible,false)});
+test('valid level null and boundaries',()=>{assert.equal(validLevel(''),null);assert.equal(validLevel('1'),1);assert.equal(validLevel('100'),100);for(const s of ['0','101','NaN','1.5','-1','1e2'])assert.throws(()=>validLevel(s))});
+const event={id:'c'.repeat(64),timestamp:'2026/12/14 12:00:00',kind:{kind:'level',character:'Exile_Test',class_name:null,level:22}};
+test('matching log requires explicit confirmation',()=>assert.equal(eventEligibility(profile,event),'manual_confirm'));
+test('other character never eligible',()=>assert.equal(eventEligibility(profile,{...event,kind:{...event.kind,character:'Other'}}),'other_character'));
+test('lower level requires manual review',()=>assert.equal(eventEligibility({...profile,state:{...state,level:30}},event),'older'));
+test('area never implies reward or identity',()=>assert.equal(eventEligibility(profile,{...event,kind:{kind:'area',area:'Clearfell'}}),'review_only'));

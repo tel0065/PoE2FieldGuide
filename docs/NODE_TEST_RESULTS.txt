@@ -1,0 +1,128 @@
+TAP version 13
+# (node:18851) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: new profile never seeds reference or level
+ok 1 - new profile never seeds reference or level
+  ---
+  duration_ms: 1.333733
+  type: 'test'
+  ...
+# Subtest: comparison no mutation
+ok 2 - comparison no mutation
+  ---
+  duration_ms: 0.360256
+  type: 'test'
+  ...
+# Subtest: review stale and cross profile
+ok 3 - review stale and cross profile
+  ---
+  duration_ms: 0.31254
+  type: 'test'
+  ...
+# Subtest: unknown imported fields not eligible
+ok 4 - unknown imported fields not eligible
+  ---
+  duration_ms: 0.458073
+  type: 'test'
+  ...
+# Subtest: valid level null and boundaries
+ok 5 - valid level null and boundaries
+  ---
+  duration_ms: 0.324819
+  type: 'test'
+  ...
+# Subtest: matching log requires explicit confirmation
+ok 6 - matching log requires explicit confirmation
+  ---
+  duration_ms: 0.344185
+  type: 'test'
+  ...
+# Subtest: other character never eligible
+ok 7 - other character never eligible
+  ---
+  duration_ms: 0.118495
+  type: 'test'
+  ...
+# Subtest: lower level requires manual review
+ok 8 - lower level requires manual review
+  ---
+  duration_ms: 0.08841
+  type: 'test'
+  ...
+# Subtest: area never implies reward or identity
+ok 9 - area never implies reward or identity
+  ---
+  duration_ms: 0.252842
+  type: 'test'
+  ...
+# (node:18852) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: schema version and fresh empty DB
+ok 10 - schema version and fresh empty DB
+  ---
+  duration_ms: 1.881466
+  type: 'test'
+  ...
+# Subtest: two independent profiles and unknown level
+ok 11 - two independent profiles and unknown level
+  ---
+  duration_ms: 1.080422
+  type: 'test'
+  ...
+# Subtest: CAS conflict leaves both state and history intact
+ok 12 - CAS conflict leaves both state and history intact
+  ---
+  duration_ms: 0.93177
+  type: 'test'
+  ...
+# Subtest: interrupted transaction rollback
+ok 13 - interrupted transaction rollback
+  ---
+  duration_ms: 0.632923
+  type: 'test'
+  ...
+# Subtest: selective refresh preserves manual progress
+ok 14 - selective refresh preserves manual progress
+  ---
+  duration_ms: 1.214886
+  type: 'test'
+  ...
+# Subtest: restore historical state as new revision
+ok 15 - restore historical state as new revision
+  ---
+  duration_ms: 0.841276
+  type: 'test'
+  ...
+# Subtest: profile export copy independent
+ok 16 - profile export copy independent
+  ---
+  duration_ms: 0.713468
+  type: 'test'
+  ...
+# Subtest: constraints reject malformed row, missing FK and invalid source
+ok 17 - constraints reject malformed row, missing FK and invalid source
+  ---
+  duration_ms: 0.790688
+  type: 'test'
+  ...
+# Subtest: event dedup persists after dismissal and isolates profiles
+ok 18 - event dedup persists after dismissal and isolates profiles
+  ---
+  duration_ms: 0.805685
+  type: 'test'
+  ...
+# Subtest: disk persistence and reopened pending observations
+ok 19 - disk persistence and reopened pending observations
+  ---
+  duration_ms: 18.081287
+  type: 'test'
+  ...
+1..19
+# tests 19
+# suites 0
+# pass 19
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 172.57986
