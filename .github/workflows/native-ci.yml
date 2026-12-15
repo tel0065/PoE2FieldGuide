@@ -37,51 +37,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bootstrap:
-    name: Apple Silicon toolchain and source gate
-    runs-on: macos-15
-    timeout-minutes: 10
-    outputs:
-      source_ready: ${{ steps.source.outputs.ready }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install and verify Rust on ARM64
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          sw_vers
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustc -vV
-          cargo --version
-          rustc -vV | grep 'host: aarch64-apple-darwin'
-          smoke="$(mktemp -d)"
-          printf '%s\n' 'fn main() { assert_eq!(2 + 2, 4); println!("ARM64 Rust smoke passed"); }' > "$smoke/main.rs"
-          rustc "$smoke/main.rs" -o "$smoke/smoke"
-          "$smoke/smoke"
-      - name: Check exact project source is present
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -f package.json && ! -d src-tauri && ! -d src ]]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "## Toolchain smoke only; application source not imported" >> "$GITHUB_STEP_SUMMARY"
-            echo "No application tests have run." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          for file in package.json tsconfig.json index.html src/main.ts src-tauri/Cargo.toml src-tauri/tauri.conf.json tests/contracts.test.mjs tests/sqlite.test.mjs tests/reference_fixture_check.py fixtures/Blackguard_PT8_Reference.xml fixtures/Blackguard_PT8_Reference_Import.txt fixtures/Blackguard_1_4_9_Stage_3H_Preview.zip; do
-            test -f "$file" || { echo "::error::Missing required file $file"; exit 1; }
-          done
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
   native:
     name: Native tests / ${{ matrix.os }}
-    needs: bootstrap
-    if: needs.bootstrap.outputs.source_ready == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -92,13 +49,21 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - name: Check exact project source is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in package.json tsconfig.json index.html src/main.ts src-tauri/Cargo.toml src-tauri/tauri.conf.json tests/contracts.test.mjs tests/sqlite.test.mjs tests/reference_fixture_check.py fixtures/Blackguard_PT8_Reference.xml fixtures/Blackguard_PT8_Reference_Import.txt fixtures/Blackguard_1_4_9_Stage_3H_Preview.zip; do
+            test -f "$file" || { echo "::error::Missing required file $file"; exit 1; }
+          done
+
+      - uses: actions/setup-node@v5
         with:
           node-version: '22.16.0'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Linux native prerequisites
@@ -113,7 +78,10 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           { node --version; npm --version; rustc -vV; cargo --version; python --version; } | tee ci-logs/toolchain.txt
-          if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$(uname -m)" = arm64
+            rustc -vV | grep -F "host: aarch64-apple-darwin"
+          fi
       - name: Install JavaScript dependencies
         run: |
           set -o pipefail
@@ -158,7 +126,7 @@ jobs:
           shasum -a 256 ci-packages/PoE2-Field-Manual-Stage4-Dev-arm64.zip | tee ci-packages/SHA256SUMS.txt
       - name: Retain macOS development application bundle
         if: runner.os == 'macOS' && success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dev-app-macos-arm64
           path: ci-packages/
@@ -166,7 +134,7 @@ jobs:
           retention-days: 14
       - name: Retain diagnostics and dependency resolutions
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: diagnostics-${{ matrix.os }}
           path: |
@@ -177,7 +145,7 @@ jobs:
           retention-days: 14
       - name: Retain unsigned development executable
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dev-executable-${{ matrix.os }}
           path: |
