@@ -192,3 +192,99 @@ pub fn restore_copy(c:&mut Connection,raw:&[u8],approved_checksum:&str)->R<Recor
  let result=store::get(&t,&id)?;
  t.commit().map_err(err)?;Ok(result)
 }
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ fn db()->Connection{store::open(std::path::Path::new(":memory:")).unwrap()}
+ fn blank()->Character{Character{name:"HistoryTest".into(),league:Some("Synthetic".into()),class_name:None,level:Some(10),reference:None,rewards:BTreeMap::new(),inventory:BTreeMap::new(),notes:"original".into(),planner:None}}
+ fn planner(level:u8)->Planner{pob::parse(&format!("<PathOfBuilding2><Build level=\"{level}\" className=\"Duelist\"/></PathOfBuilding2>")).unwrap()}
+ fn event(message:&str,second:u8)->Event{crate::log::Parser::new().parse(&format!("2026/12/14 12:00:{second:02} [INFO Client 123] : {message}")).unwrap()}
+ fn fixture(c:&mut Connection)->(Record,Vec<Event>){
+  let a=store::create(c,blank(),"manual").unwrap();
+  let a=store::apply_planner(c,&a.id,a.revision,planner(11),true,true,true).unwrap();
+  let mut s=a.state.clone();s.notes="changed".into();s.inventory.insert("gem".into(),3);s.rewards.insert("quest".into(),"applied".into());
+  let a=store::update_manual(c,&a.id,a.revision,s).unwrap();
+  let a=store::apply_planner(c,&a.id,a.revision,planner(12),true,true,true).unwrap();
+  let a=store::rollback(c,&a.id,a.revision,3).unwrap();
+  let e1=event("HistoryTest (Duelist) is now level 13",1);
+  let e2=event("You have entered Clearfell.",2);
+  let e3=event("HistoryTest (Duelist) is now level 14",3);
+  for e in [&e1,&e2,&e3]{assert!(store::observe(c,&a.id,e).unwrap());}
+  let a=store::decide(c,&a.id,a.revision,&e1.id,true).unwrap();
+  let a=store::decide(c,&a.id,a.revision,&e2.id,false).unwrap();
+  (a,vec![e1,e2,e3])
+ }
+ fn counts(c:&Connection)->(i64,i64,i64,i64){
+  c.query_row("SELECT (SELECT count(*) FROM profiles),(SELECT count(*) FROM revisions),(SELECT count(*) FROM planner_snapshots),(SELECT count(*) FROM observations)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap()
+ }
+ fn reseal(a:&mut Archive)->Vec<u8>{a.checksum=pob::digest(&bytes(&a.body).unwrap());bytes(a).unwrap()}
+ #[test]
+ fn full_history_roundtrip_and_replay(){
+  let mut c=db();let (original,events)=fixture(&mut c);
+  let raw=export(&mut c,&original.id).unwrap();let summary=inspect(&raw).unwrap();
+  assert_eq!((summary.revisions,summary.planners,summary.applied,summary.dismissed,summary.pending),(6,2,1,1,1));
+  let copy=restore_copy(&mut c,&raw,&summary.checksum).unwrap();
+  assert_ne!(copy.id,original.id);assert_eq!(copy.revision,original.revision);assert_eq!(copy.state,original.state);assert_eq!(copy.updated_at,original.updated_at);
+  let before=parse(&raw).unwrap().body;let mut after=parse(&export(&mut c,&copy.id).unwrap()).unwrap().body;
+  assert_eq!(after.origin_profile,copy.id);after.origin_profile=before.origin_profile.clone();assert_eq!(before,after);
+  assert_eq!(counts(&c),(2,12,2,6));
+  for e in &events{assert!(!store::observe(&c,&copy.id,e).unwrap());}
+  assert_eq!(store::pending(&c,&copy.id).unwrap(),vec![events[2].clone()]);
+  let changed=store::decide(&mut c,&copy.id,copy.revision,&events[2].id,true).unwrap();assert_eq!(changed.state.level,Some(14));assert_eq!(store::get(&c,&original.id).unwrap().state.level,Some(13));
+  let restored=store::rollback(&mut c,&copy.id,changed.revision,1).unwrap();assert_eq!(restored.state,blank());
+  let old=store::export(&c,&original.id).unwrap();let legacy=store::restore_copy(&mut c,&old).unwrap();assert_eq!(legacy.state,original.state);assert_eq!(legacy.revision,1);
+ }
+ #[test]
+ fn rejects_bad_checksum_stale_approval_and_malformed_input(){
+  let mut c=db();let (a,_)=fixture(&mut c);let raw=export(&mut c,&a.id).unwrap();let saved=counts(&c);
+  assert!(restore_copy(&mut c,&raw,&"0".repeat(64)).is_err());
+  assert!(inspect(b"{}").is_err());assert!(inspect(&vec![b' ';MAX_ARCHIVE+1]).is_err());
+  let mut archive=parse(&raw).unwrap();archive.body.revisions[0].state.notes="corrupted".into();
+  assert!(inspect(&bytes(&archive).unwrap()).is_err());
+  archive.format=3;assert!(inspect(&reseal(&mut archive)).is_err());
+  assert_eq!(counts(&c),saved);
+ }
+ #[test]
+ fn rejects_resealed_invalid_references_metadata_and_observations(){
+  let mut c=db();let (a,_)=fixture(&mut c);let raw=export(&mut c,&a.id).unwrap();
+  let original=parse(&raw).unwrap();let mut invalid=Vec::new();
+  let mut b=original.clone();b.body.planners.pop();invalid.push(b);
+  let mut b=original.clone();b.body.planners.push(b.body.planners[0].clone());invalid.push(b);
+  let mut b=original.clone();b.body.planners[0].key="0".repeat(64);invalid.push(b);
+  let mut b=original.clone();b.body.revisions[1].revision=1;invalid.push(b);
+  let mut b=original.clone();b.body.current_revision=1;invalid.push(b);
+  let mut b=original.clone();b.body.updated_at="2026-02-30T00:00:00Z".into();invalid.push(b);
+  let mut b=original.clone();b.body.observations.push(b.body.observations[0].clone());invalid.push(b);
+  let mut b=original.clone();b.body.observations[0].disposition="dismissed".into();invalid.push(b);
+  let mut b=original.clone();b.body.observations[0].event.timestamp="2026/99/14 12:00:01".into();invalid.push(b);
+  let mut b=original.clone();b.body.revisions[0].state.planner=Some(planner(11));invalid.push(b);
+  for (i,mut b) in invalid.into_iter().enumerate(){let raw=reseal(&mut b);assert!(inspect(&raw).is_err(),"invalid case {i} accepted");}
+ }
+ #[test]
+ fn interrupted_import_rolls_back_every_table(){
+  let mut source=db();let (a,_)=fixture(&mut source);let raw=export(&mut source,&a.id).unwrap();let summary=inspect(&raw).unwrap();
+  let mut target=db();let existing=store::create(&mut target,blank(),"manual").unwrap();let saved=counts(&target);
+  target.execute_batch("CREATE TRIGGER fail_history_import BEFORE INSERT ON observations WHEN NEW.disposition='dismissed' BEGIN SELECT RAISE(ABORT,'test interruption'); END;").unwrap();
+  assert!(restore_copy(&mut target,&raw,&summary.checksum).is_err());assert_eq!(counts(&target),saved);assert_eq!(store::get(&target,&existing.id).unwrap().state,existing.state);
+  target.execute_batch("DROP TRIGGER fail_history_import;").unwrap();
+  let copy=restore_copy(&mut target,&raw,&summary.checksum).unwrap();assert_eq!(copy.state,a.state);assert_eq!(counts(&target),(2,7,2,3));
+ }
+ #[test]
+ fn large_history_reconstructs_after_disk_reopen(){
+  let dir=std::env::temp_dir().join(format!("fm4-history-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+  std::fs::create_dir(&dir).unwrap();let path=dir.join("profiles.sqlite3");
+  let (id,state,revision,raw,checksum);
+  {
+   let mut c=store::open(&path).unwrap();let a=store::create(&mut c,blank(),"manual").unwrap();
+   let mut a=store::apply_planner(&mut c,&a.id,a.revision,planner(12),true,true,true).unwrap();
+   for i in 0..1000{let mut s=a.state.clone();s.notes=format!("revision {i}");a=store::update_manual(&mut c,&a.id,a.revision,s).unwrap();}
+   raw=export(&mut c,&a.id).unwrap();let summary=inspect(&raw).unwrap();assert_eq!(summary.revisions,1002);assert_eq!(summary.planners,1);assert!(raw.len()<1_000_000);
+   checksum=summary.checksum;let copy=restore_copy(&mut c,&raw,&checksum).unwrap();id=copy.id;state=copy.state;revision=copy.revision;
+  }
+  {
+   let mut c=store::open(&path).unwrap();let copy=store::get(&c,&id).unwrap();assert_eq!(copy.state,state);assert_eq!(copy.revision,revision);let before=parse(&raw).unwrap().body;let mut after=parse(&export(&mut c,&id).unwrap()).unwrap().body;after.origin_profile=before.origin_profile.clone();assert_eq!(before,after);
+  }
+  std::fs::remove_dir_all(dir).unwrap();
+ }
+}
