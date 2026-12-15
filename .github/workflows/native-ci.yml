@@ -118,7 +118,7 @@ jobs:
           executable="$app/Contents/MacOS/field-manual-stage4-dev"
           test -x "$executable"
           /usr/bin/file "$executable" | tee ci-logs/macos-executable.txt
-          /usr/bin/lipo -verify_arch arm64 "$executable"
+          /usr/bin/lipo "$executable" -verify_arch arm64
           /usr/bin/codesign --force --sign - --timestamp=none "$app"
           /usr/bin/codesign --verify --strict --verbose=2 "$app" 2>&1 | tee ci-logs/macos-codesign.txt
           mkdir -p ci-packages
