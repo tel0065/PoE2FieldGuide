@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
+        os: [windows-2025, ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in package.json tsconfig.json index.html src/main.ts src-tauri/Cargo.toml src-tauri/tauri.conf.json tests/contracts.test.mjs tests/sqlite.test.mjs tests/reference_fixture_check.py fixtures/Blackguard_PT8_Reference.xml fixtures/Blackguard_PT8_Reference_Import.txt fixtures/Blackguard_1_4_9_Stage_3H_Preview.zip; do
+          for file in package.json package-lock.json src-tauri/Cargo.lock tsconfig.json index.html src/main.ts src-tauri/Cargo.toml src-tauri/tauri.conf.json tests/contracts.test.mjs tests/sqlite.test.mjs tests/reference_fixture_check.py fixtures/Blackguard_PT8_Reference.xml fixtures/Blackguard_PT8_Reference_Import.txt fixtures/Blackguard_1_4_9_Stage_3H_Preview.zip; do
             test -f "$file" || { echo "::error::Missing required file $file"; exit 1; }
           done
 
@@ -75,17 +75,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ci-logs
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
           { node --version; npm --version; rustc -vV; cargo --version; python --version; } | tee ci-logs/toolchain.txt
           if [[ "$RUNNER_OS" == macOS ]]; then
             test "$(uname -m)" = arm64
             rustc -vV | grep -F "host: aarch64-apple-darwin"
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            rustc -vV | grep -F "host: x86_64-pc-windows-msvc"
           fi
       - name: Install JavaScript dependencies
         run: |
           set -o pipefail
-          if [[ -f package-lock.json ]]; then npm ci; else npm install --no-audit --no-fund; fi 2>&1 | tee ci-logs/npm-install.txt
+          npm ci --no-audit --no-fund 2>&1 | tee ci-logs/npm-install.txt
       - name: Node and SQLite tests
         run: |
           set -o pipefail
@@ -101,13 +103,43 @@ jobs:
       - name: Rust native tests
         run: |
           set -o pipefail
-          lock=()
-          if [[ -f src-tauri/Cargo.lock ]]; then lock=(--locked); fi
-          cargo test --manifest-path src-tauri/Cargo.toml "${lock[@]}" 2>&1 | tee ci-logs/rust-tests.txt
+          cargo test --locked --manifest-path src-tauri/Cargo.toml 2>&1 | tee ci-logs/rust-tests.txt
       - name: Compile development executable
         run: |
           set -o pipefail
-          npm run tauri build -- --debug --no-bundle 2>&1 | tee ci-logs/tauri-build.txt
+          npm run tauri build -- --debug --no-bundle -- --locked 2>&1 | tee ci-logs/tauri-build.txt
+          git diff --exit-code -- package-lock.json src-tauri/Cargo.lock
+      - name: Retain unsigned development executable
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dev-executable-${{ matrix.os }}
+          path: |
+            src-tauri/target/debug/field-manual-stage4-dev
+            src-tauri/target/debug/field-manual-stage4-dev.exe
+            src-tauri/target/*/debug/field-manual-stage4-dev
+            src-tauri/target/*/debug/field-manual-stage4-dev.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Package Windows development installer
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          npm run tauri bundle -- --debug --bundles nsis --config '{"bundle":{"active":true,"targets":["nsis"],"windows":{"nsis":{"installMode":"currentUser"},"webviewInstallMode":{"type":"downloadBootstrapper"}}}}' 2>&1 | tee ci-logs/windows-bundle.txt
+          mkdir -p ci-packages
+          shopt -s nullglob
+          installers=(src-tauri/target/debug/bundle/nsis/*-setup.exe)
+          test "${#installers[@]}" -eq 1
+          cp "${installers[0]}" ci-packages/
+          (cd ci-packages && sha256sum -- *-setup.exe > SHA256SUMS.txt)
+      - name: Retain Windows development installer
+        if: runner.os == 'Windows' && success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dev-installer-windows-x64
+          path: ci-packages/
+          if-no-files-found: error
+          retention-days: 14
       - name: Package macOS development application
         if: runner.os == 'macOS'
         run: |
@@ -142,16 +174,4 @@ jobs:
             package-lock.json
             src-tauri/Cargo.lock
           if-no-files-found: warn
-          retention-days: 14
-      - name: Retain unsigned development executable
-        if: success()
-        uses: actions/upload-artifact@v6
-        with:
-          name: dev-executable-${{ matrix.os }}
-          path: |
-            src-tauri/target/debug/field-manual-stage4-dev
-            src-tauri/target/debug/field-manual-stage4-dev.exe
-            src-tauri/target/*/debug/field-manual-stage4-dev
-            src-tauri/target/*/debug/field-manual-stage4-dev.exe
-          if-no-files-found: error
           retention-days: 14
